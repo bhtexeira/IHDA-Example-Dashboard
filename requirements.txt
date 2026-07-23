@@ -11,4 +11,4 @@ folium
 branca
 streamlit-folium
 requests
-fiona
+pyogrio
