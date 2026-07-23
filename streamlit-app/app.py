@@ -18,6 +18,32 @@ GPKG_URL = "https://uchicago.box.com/shared/static/5mirakc5f539szi8kqwckt4tt493v
 # Data center CSV (repo-relative).
 DATA_CENTER_CSV = "Data/Raw_Data/data_center_geodata/im3_open_source_data_center_atlas/im3_open_source_data_center_atlas.csv"
 
+# Selected columns
+hazard_columns = [
+    "haz_idx",
+    "pov_idx",
+    "pct_nonwhite",
+    "pct_white_2020",
+    "pct_black_2020",
+    "pct_asian_pi_2020",
+    "pct_hispanic_2020",
+    "pct_native_2020"
+]
+
+hazard_display_names = {
+    "haz_idx": "Environmental Hazard Index",
+    "pov_idx": "Poverty Index",
+    "pct_nonwhite": "Percentage of Nonwhite Residents (2020)",
+    "pct_white_2020": "Percentage of White Residents (2020)",
+    "pct_black_2020": "Percentage of Black/African American Residents (2020)",
+    "pct_asian_pi_2020": "Percentage of Asian and Pacific Islander Residents (2020)",
+    "pct_hispanic_2020": "Percentage of Hispanic Residents (2020)",
+    "pct_native_2020": "Percentage of Indigenous Residents (2020)",
+}
+
+def display_name(column):
+    return hazard_display_names.get(column, column)
+
 # =========================
 # PATHS
 # =========================
@@ -148,7 +174,7 @@ def make_colormap(gdf: gpd.GeoDataFrame, column: str, cmap_name: str):
         col_min, col_max = 0.0, 1.0
 
     colormap = colormap_options[cmap_name].scale(col_min, col_max)
-    colormap.caption = column
+    colormap.caption = display_name(column)
     return colormap
 
 
@@ -165,15 +191,15 @@ page = st.sidebar.radio(
 # PAGE: WELCOME
 # =========================
 if page == "Welcome":
-    st.title("Environmental Hazard Map of Illinois")
+    st.title("Community Characteristics Map of Illinois with Data Center Locations")
 
     st.markdown(
         """
 ### What this app does
-This Streamlit app provides tract-level views of environmental hazard indicators across Illinois plus an overlay of data center locations and a comparison dashboard.
+This Streamlit app provides tract-level views of various indicators across Illinois plus an overlay of data center locations and a comparison dashboard.
 
 ### Pages
-- **Data Centers Map**: hazard choropleth + point overlay of data center locations.
+- **Data Centers Map**: indicator choropleth + point overlay of data center locations.
 - **Comparison Dashboard**: county-level summaries and distributions with interactive charts.
 
 ### Notes
@@ -205,10 +231,16 @@ def get_tracts() -> gpd.GeoDataFrame:
 # PAGE: DATA CENTERS MAP
 # =========================
 if page == "Data Centers Map":
-    st.title("Hazard Map with Data Center Locations")
+    st.title("Community Characteristics Map with Data Center Locations")
 
     gdf_merged = get_tracts()
     data_centers = load_data_centers(DATA_CENTER_CSV)
+
+    # Check that all columns exist in the dataframe
+    missing = [c for c in hazard_columns if c not in gdf_merged.columns]
+    if missing:
+        st.error(f"These columns were not found in the data: {missing}")
+        st.stop()
 
     # Controls
     left, right = st.columns([1, 1])
@@ -225,15 +257,11 @@ if page == "Data Centers Map":
             format_func=lambda x: "All Counties" if x is None else x,
         )
 
-        numeric_columns = gdf_merged.select_dtypes(include=["number"]).columns.tolist()
-        if not numeric_columns:
-            st.error("No numeric columns found to visualize.")
-            st.stop()
-
         selected_column = st.selectbox(
-            "Hazard variable for choropleth:",
-            numeric_columns,
-            index=numeric_columns.index("haz_idx") if "haz_idx" in numeric_columns else 0,
+            "Indicator for choropleth:",
+            options=hazard_columns,
+            format_func=display_name,
+            index=hazard_columns.index("haz_idx"),
         )
 
     with right:
@@ -259,9 +287,11 @@ if page == "Data Centers Map":
         return {"fillColor": colormap(val), "color": "#b0b0b0", "weight": 0.6, "fillOpacity": 0.7}
 
     tooltip_fields = [c for c in ["geoid_id", selected_column] if c in gdf_filtered.columns]
-    tooltip_aliases = []
-    for c in tooltip_fields:
-        tooltip_aliases.append("geoid_id:" if c == "geoid_id" else f"{c}:")
+    tooltip_aliases = [
+        "GEOID:" if c == "geoid_id"
+        else f"{display_name(c)}:"
+        for c in tooltip_fields
+    ]
 
     folium.GeoJson(
         gdf_filtered.to_json(),
@@ -311,19 +341,17 @@ if page == "Comparison Dashboard":
         st.error("Expected 'county_name' column not found in tract GeoDataFrame.")
         st.stop()
 
-    numeric_columns = gdf_merged.select_dtypes(include=["number"]).columns.tolist()
-    if not numeric_columns:
-        st.error("No numeric columns found to analyze.")
-        st.stop()
-
     col1, col2, col3 = st.columns([1, 1, 1])
 
     with col1:
         metric = st.selectbox(
             "Metric to compare (tract-level):",
-            numeric_columns,
-            index=numeric_columns.index("haz_idx") if "haz_idx" in numeric_columns else 0,
+            hazard_columns,
+            format_func = display_name,
+            index = hazard_columns.index("haz_idx"),
         )
+
+    metric_name = display_name(metric)
 
     with col2:
         agg = st.selectbox("County aggregation", ["mean", "median", "p90"], index=0)
@@ -347,12 +375,12 @@ if page == "Comparison Dashboard":
 
     summary = summary.dropna(subset=[metric]).sort_values(metric, ascending=False).head(top_n)
 
-    st.subheader(f"{agg_label} {metric} by County (Top {top_n})")
+    st.subheader(f"{agg_label} {metric_name} by County (Top {top_n})")
     bar = (
         alt.Chart(summary)
         .mark_bar()
         .encode(
-            x=alt.X(metric, title=f"{agg_label} {metric}"),
+            x=alt.X(metric, title=f"{agg_label} {metric_name}"),
             y=alt.Y("county_name:N", sort="-x", title="County"),
             tooltip=["county_name", alt.Tooltip(metric, format=".3f")],
         )
@@ -377,7 +405,7 @@ if page == "Comparison Dashboard":
             .mark_boxplot()
             .encode(
                 x=alt.X("county_name:N", sort=counties_for_dist, title="County"),
-                y=alt.Y(metric, title=metric),
+                y=alt.Y(metric, title=metric_name),
                 tooltip=["county_name", alt.Tooltip(metric, format=".3f")],
             )
             .properties(height=420)
