@@ -121,12 +121,7 @@ def ensure_gpkg(local_path_str: str, url: str) -> str:
 
 @st.cache_data(show_spinner=True)
 def load_gdf(gpkg_path_str: str) -> gpd.GeoDataFrame:
-    # Prefer Fiona engine if available, but don't hard-require it.
-    try:
-        return gpd.read_file(gpkg_path_str, layer="merged_layer", engine="fiona")
-    except Exception:
-        return gpd.read_file(gpkg_path_str, layer="merged_layer")
-
+    return gpd.read_file(gpkg_path_str, layer="merged_layer", engine="pyogrio")
 
 @st.cache_data(show_spinner=True)
 def load_data_centers(csv_rel_path: str) -> pd.DataFrame:
